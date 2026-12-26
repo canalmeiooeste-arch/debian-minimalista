@@ -1,0 +1,53 @@
+name: Build Debian 13 ISO
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Preparar ambiente
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debian-archive-keyring debootstrap
+
+      - name: Gerar ISO
+        run: |
+          mkdir build && cd build
+          lb config \
+            --distribution trixie \
+            --architectures amd64 \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --debian-installer live \
+            --debian-installer-gui true \
+            --bootappend-live "boot=live components locales=pt_BR.UTF-8 keyboard-layouts=br" \
+            --iso-application "Debian 13 Cinnamon Minimal" \
+            --iso-volume "DEB13_CINNAMON"
+
+          mkdir -p config/apt config/package-lists config/hooks/live
+          printf 'APT::Install-Recommends "false";\nAPT::Install-Suggests "false";\n' > config/apt/apt.conf
+
+          printf "%s\n" \
+            linux-image-amd64 live-boot systemd-sysv \
+            network-manager network-manager-gnome wpasupplicant \
+            firmware-linux-free firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 \
+            xorg xserver-xorg-video-all xserver-xorg-input-all \
+            pipewire-audio wireplumber \
+            cinnamon cinnamon-session cinnamon-settings-daemon cinnamon-control-center \
+            cinnamon-screensaver cinnamon-l10n muffin nemo gnome-terminal \
+            lightdm lightdm-gtk-greeter \
+            udisks2 gvfs dosfstools ntfs-3g \
+            calamares calamares-settings-debian \
+            > config/package-lists/minimal.list.chroot
+
+          printf '#!/bin/sh\nrm -f /etc/network/interfaces\nsystemctl enable NetworkManager\nsystemctl enable lightdm\n' > config/hooks/live/01-network.hook.chroot
+          chmod +x config/hooks/live/*.hook.chroot
+
+          sudo lb build
+
+      - name: Disponibilizar ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: debian-13-cinnamon-minimal
+          path: build/live-image-amd64.hybrid.iso
